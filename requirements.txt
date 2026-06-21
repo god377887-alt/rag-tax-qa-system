@@ -1,0 +1,2 @@
+# 依赖轻量 RAG Baseline V1 仅使用 Python 标准库，无必需第三方依赖。
+
