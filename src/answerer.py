@@ -78,7 +78,7 @@ class Answerer:
 
 
 def _public_chunk(item: Dict[str, Any]) -> Dict[str, Any]:
-    return {
+    chunk = {
         "rank": item["rank"],
         "chunk_id": item["chunk_id"],
         "source_id": item["source_id"],
@@ -87,6 +87,11 @@ def _public_chunk(item: Dict[str, Any]) -> Dict[str, Any]:
         "score": item["score"],
         "text": item["text"],
     }
+    if "distance" in item:
+        chunk["distance"] = item["distance"]
+    if "chunk_index" in item:
+        chunk["chunk_index"] = item["chunk_index"]
+    return chunk
 
 
 def _select_distinct_sources(
@@ -111,4 +116,3 @@ def _clean_excerpt(text: str, maximum: int = 220) -> str:
     if cleaned and cleaned[-1] not in "。！？":
         cleaned += "。"
     return cleaned
-

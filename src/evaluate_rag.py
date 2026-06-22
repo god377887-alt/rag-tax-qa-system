@@ -1,20 +1,16 @@
-"""对本地 Baseline 输出执行可复现的自动流程评测。"""
+"""对隔离的双检索结果执行可复现流程评测。"""
 
+import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List
 
 from config import (
-    BADCASE_TEMPLATE_CSV,
+    CHAR_RETRIEVER_NAME,
+    CHROMA_RETRIEVER_NAME,
     DISCLAIMER,
-    MANUAL_TEMPLATE_CSV,
-    QA_RESULTS_CSV,
-    QA_RESULTS_JSONL,
-    RAG_ANSWERS_FILE,
-    RAG_METRICS_JSON,
-    RETRIEVAL_DEBUG_CSV,
-    ensure_output_dirs,
+    retriever_result_paths,
 )
 from export_results import (
     write_badcase_template,
@@ -32,6 +28,8 @@ REQUIRED_OUTPUT_FIELDS = {
     "answer_mode",
     "refusal_reason",
     "disclaimer",
+    "retriever",
+    "retrieval_latency_ms",
 }
 
 
@@ -102,7 +100,7 @@ def build_debug_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return debug_rows
 
 
-def aggregate_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+def aggregate_metrics(rows: List[Dict[str, Any]], retriever_name: str) -> Dict[str, Any]:
     metrics = [
         "retrieval_hit_at_k",
         "expected_source_coverage",
@@ -121,9 +119,15 @@ def aggregate_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for row in rows:
         groups[row["category"]].append(row)
+    evaluation_scopes = {
+        CHAR_RETRIEVER_NAME: "demo_char_ngram_retrieval_and_template_pipeline",
+        CHROMA_RETRIEVER_NAME: "demo_local_bge_chroma_retrieval_and_template_pipeline",
+    }
     return {
         "disclaimer": DISCLAIMER,
-        "evaluation_scope": "demo_stable_hash_retrieval_and_template_pipeline",
+        "evaluation_scope": evaluation_scopes[retriever_name],
+        "metric_label": "自建演示测试集上的检索覆盖/流程指标",
+        "retriever": retriever_name,
         "query_count": len(rows),
         "overall": summarize(rows),
         "by_category": {name: summarize(items) for name, items in groups.items()},
@@ -132,30 +136,56 @@ def aggregate_metrics(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
             "error": sum(row["status"] != "success" for row in rows),
         },
         "answer_mode_counts": {"template_grounded": len(rows)},
+        "average_retrieval_latency_ms": round(
+            sum(float(row["retrieval_latency_ms"]) for row in rows) / len(rows), 4
+        ),
     }
 
 
-def main() -> None:
-    ensure_output_dirs()
-    if not RAG_ANSWERS_FILE.exists():
-        raise FileNotFoundError("请先运行 src/run_rag.py。")
-    evaluated = [evaluate_row(row) for row in load_jsonl(RAG_ANSWERS_FILE)]
+def evaluate_retriever(retriever_name: str) -> List[Dict[str, Any]]:
+    paths = retriever_result_paths(retriever_name)
+    if not paths["answers"].exists():
+        raise FileNotFoundError(
+            f"请先运行 src/run_rag.py 生成 {retriever_name} 结果。"
+        )
+    evaluated = [evaluate_row(row) for row in load_jsonl(paths["answers"])]
     if len(evaluated) != 24:
         raise ValueError(f"应评测 24 条，实际为 {len(evaluated)} 条。")
-    write_jsonl(evaluated, QA_RESULTS_JSONL)
-    write_csv(evaluated, QA_RESULTS_CSV)
-    write_csv(build_debug_rows(evaluated), RETRIEVAL_DEBUG_CSV)
-    write_manual_scoring_template(evaluated, MANUAL_TEMPLATE_CSV)
-    write_badcase_template(evaluated, BADCASE_TEMPLATE_CSV)
-    RAG_METRICS_JSON.write_text(
-        json.dumps(aggregate_metrics(evaluated), ensure_ascii=False, indent=2),
+    write_jsonl(evaluated, paths["qa_jsonl"])
+    write_csv(evaluated, paths["qa_csv"])
+    write_csv(build_debug_rows(evaluated), paths["retrieval_debug"])
+    write_manual_scoring_template(evaluated, paths["manual_template"])
+    write_badcase_template(evaluated, paths["badcase_template"])
+    paths["metrics"].write_text(
+        json.dumps(
+            aggregate_metrics(evaluated, retriever_name),
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
-    print(f"评测完成：{len(evaluated)} 条。")
-    print(f"结果：{QA_RESULTS_JSONL}")
-    print(f"指标：{RAG_METRICS_JSON}")
+    print(f"{retriever_name} 评测完成：{len(evaluated)} 条。")
+    print(f"结果：{paths['qa_jsonl']}")
+    print(f"指标：{paths['metrics']}")
+    return evaluated
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--retriever",
+        choices=["char", "chroma", "all"],
+        default="char",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
-    main()
-
+    args = parse_args()
+    selected = {
+        "char": [CHAR_RETRIEVER_NAME],
+        "chroma": [CHROMA_RETRIEVER_NAME],
+        "all": [CHAR_RETRIEVER_NAME, CHROMA_RETRIEVER_NAME],
+    }[args.retriever]
+    for name in selected:
+        evaluate_retriever(name)

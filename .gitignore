@@ -1,6 +1,12 @@
 .venv/
+models/
+wheels/
 __pycache__/
 *.py[cod]
+*.tmp
+*.part
+.cache/
+hf_cache/
 .env
 .env.*
 !.env.example
@@ -10,4 +16,4 @@ __pycache__/
 Thumbs.db
 chroma_db/*
 !chroma_db/.gitkeep
-
+!chroma_db/README.md

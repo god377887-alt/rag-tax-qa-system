@@ -1,176 +1,140 @@
-# 财税规则本地 RAG Baseline V1
+# 本地知识库检索与质量验证 V2
 
-一个依赖轻量、完全本地运行的中文 RAG 流程验证项目。当前版本使用 8 份明确标注的模拟资料、Python 标准库 Markdown 切分、稳定字符 n-gram 哈希稀疏检索、模板化来源约束回答、引用、拒答、24 条自动评测以及纯 SVG 报告图表。
+这是一个完全本地运行的中文双检索流程验证项目。它在同一组 8 份模拟资料和 24 条自建演示测试题上，对比字符检索与真实本地 Embedding + Chroma 检索，并检查来源覆盖、引用字段、拒答结构和输出格式。
 
-> **⚠️ 本项目基于演示知识库、稳定字符 n-gram 哈希检索与模板化回答进行流程验证，不代表真实财税政策结论、预训练语义检索效果或真实大模型质量结论。**
+> **边界：本项目不是生产级 RAG，不包含真实 LLM 生成，不代表现实财税政策、企业制度、回答准确率或生产性能。**
 
-## 项目边界与免责声明
+## 当前回答方式
 
-- 8 份资料均为演示资料 / 模拟制度摘要，不是官方文件或真实企业制度。
-- 不包含真实政策编号、真实税率结论或现实个案裁决。
-- 默认且当前唯一回答模式为 `template_grounded`。
-- 不调用真实 LLM API，不下载模型，不访问外部业务数据。
-- 输出不能用于税务、法律、会计或报销决策。
+两条检索链路共用 `template_grounded` 回答器：从 Top-3 检索片段中选择不同来源，按模板输出原文摘录、来源编号和标题；低分、模糊或超范围问题执行规则拒答。
 
-## Baseline 数据流
+当前没有接入真实 LLM API，也没有模型生成式答案。`prompts/` 是约束说明资产，主回答逻辑位于 `src/answerer.py`。
 
-```mermaid
-flowchart LR
-    A[8 份演示 Markdown] --> B[标准库标题与段落切分]
-    B --> C[hashlib 稳定字符 n-gram 稀疏计数]
-    C --> D[JSONL 本地持久化索引]
-    Q[中文问题] --> E[稀疏余弦 Top-3 检索]
-    D --> E
-    E --> F{依据与范围检查}
-    F -->|依据充分| G[template_grounded 回答与引用]
-    F -->|低分/超范围/模糊| H[拒答与原因]
-    G --> I[24 条流程评测]
-    H --> I
-    I --> J[CSV JSON Markdown SVG]
-```
+## 双检索链路
 
-## 当前真实实现
+### char_baseline
 
-### 文档切分
+- Python 标准库实现中文字符 2–4 gram。
+- 使用 `hashlib.blake2b` 映射到 4096 维稀疏计数空间。
+- 对 query 与 25 个 chunk 计算余弦相似度并返回 Top-3。
+- 索引保存在 `local_vector_index/`。
 
-`src/simple_splitter.py` 使用 Python 标准库识别 Markdown 二、三级标题，按段落、中文句末与最大字符长度切分。每个 chunk 包含：
+### chroma_embedding
 
-- `chunk_id`
-- `source_id`
-- `source_title`
-- `section_title`
-- `text`
+- 公开模型标识：`BAAI/bge-small-zh-v1.5`。
+- 项目内本地目录：`models/bge-small-zh-v1.5`。
+- 使用 `sentence-transformers` 离线加载本地模型，生成 512 维归一化 Embedding。
+- 显式将 chunk Embedding、原文和来源元数据写入本地 Chroma collection `tax_rule_chunks_v2`。
+- Chroma 使用 cosine distance，检索返回 Top-3、distance 和换算后的 score。
+- 重建 collection 时不会累积重复 chunk。
 
-### 稳定字符 n-gram 哈希检索
+两条链路的结果仅反映当前演示集表现，不能据此推导 Embedding 在所有场景优于字符检索。
 
-`src/stable_hashing.py` 提取字符 2–4 gram，并使用 `hashlib.blake2b` 稳定映射到固定维度。索引保存稀疏计数，查询使用余弦相似度。该方法跨进程可复现，但不是预训练 Embedding，也不是语义 Embedding。
+## 数据真实性边界
 
-### 本地持久化索引
+- `data/source_docs/` 中 8 份资料均为演示资料 / 模拟制度摘要。
+- 它们不是官方文件、真实企业制度或现实个案规则。
+- `data/eval_queries.jsonl` 含 24 条自建演示题：事实查询、流程咨询、多条件判断、例外情形、模糊提问和无答案问题各 4 条。
+- 输出不能用于税务、法律、会计、报销或其他现实决策。
 
-运行后生成：
+## 环境与依赖
 
-- `local_vector_index/chunks.jsonl`
-- `local_vector_index/index_metadata.json`
+本项目在 Python 3.10 和 Windows CPU 环境完成验收。关键直接依赖固定在 `requirements.txt`：
 
-`chroma_db/` 当前只有预留说明，不包含 Chroma 数据库。Baseline V1 未启用 Chroma。
+- `sentence-transformers==5.6.0`
+- `chromadb==1.5.9`
 
-## 核心能力
+验收环境使用 `torch==2.12.1+cpu`。Windows CPU 版 PyTorch 应根据官方 CPU wheel 安装说明单独准备；普通 PyPI 安装得到的构建不一定与该验收环境等价，因此未把所有间接依赖写入 `requirements.txt`。
 
-- 8 份模拟制度资料与醒目免责声明校验。
-- 标准库 Markdown 切分和稳定字符哈希索引。
-- Top-K 本地检索、来源标题与片段审计。
-- `template_grounded` 模板化回答和引用文本。
-- 低分、模糊问题和超范围问题拒答。
-- 24 条六分类自动流程评测。
-- JSONL、CSV、人工评分模板、Badcase 模板、Markdown 报告和纯 SVG 图表。
+### 本地模型准备
 
-## 项目结构
+模型文件不进入 Git。运行 `chroma` 或 `all` 前，复现者需要自行将完整模型准备到：
 
 ```text
-rag-tax-qa-system/
-├─ data/
-│  ├─ source_docs/                  # 8 份模拟资料
-│  └─ eval_queries.jsonl            # 24 条评测题
-├─ local_vector_index/              # 当前实际本地索引
-├─ chroma_db/README.md              # V1.1 Adapter 预留说明
-├─ prompts/
-├─ src/
-│  ├─ simple_splitter.py
-│  ├─ stable_hashing.py
-│  ├─ vector_store.py
-│  ├─ ingest.py
-│  ├─ retriever.py
-│  ├─ answerer.py
-│  ├─ optional_llm_provider.py
-│  ├─ run_rag.py
-│  ├─ evaluate_rag.py
-│  ├─ export_results.py
-│  ├─ svg_charts.py
-│  └─ analyze_results.py
-├─ results/local/
-├─ results/templates/
-├─ reports/
-└─ requirements.txt
+models/bge-small-zh-v1.5/
 ```
 
-## 演示资料与 24 条评测
+Provider 固定使用 `local_files_only=True`，不会自动联网下载缺失模型。模型准备完成后，后续检索、评测和测试均可本地运行。
 
-资料覆盖报销材料、差旅、发票、审批、增值税票据注意事项、财税规则边界、例外处理和超范围拒答。
+## 运行命令
 
-| 评测类别 | 数量 |
-|---|---:|
-| 事实查询 | 4 |
-| 流程咨询 | 4 |
-| 多条件判断 | 4 |
-| 例外情形 | 4 |
-| 模糊提问 | 4 |
-| 无答案问题 | 4 |
+以下命令均在项目根目录执行。
 
-## 评测维度
-
-- `retrieval_hit_at_k`
-- `expected_source_coverage`
-- `citation_validity`
-- `refusal_correctness`
-- `answer_has_disclaimer`
-- `output_schema_validity`
-- `latency_ms`
-- `status`
-- `error_message`
-
-以上均为本地流程检查指标，不是现实财税准确率。
-
-## 运行方式
-
-Baseline V1 无必需第三方依赖。使用当前项目虚拟环境：
+只运行字符检索：
 
 ```powershell
-.\.venv\Scripts\python.exe .\src\run_rag.py
-.\.venv\Scripts\python.exe .\src\evaluate_rag.py
-.\.venv\Scripts\python.exe .\src\analyze_results.py
+.\.venv\Scripts\python.exe .\src\run_rag.py --retriever char
 ```
 
-新环境可按以下方式创建：
+只运行本地 Embedding + Chroma：
 
 ```powershell
-& "C:\Users\Administrator\AppData\Local\Programs\Python\Python310\python.exe" -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe .\src\run_rag.py --retriever chroma
 ```
 
-`requirements.txt` 只有说明性注释，不会下载依赖。
+在同一批 24 条题上运行两种检索器：
 
-## 输出文件
+```powershell
+.\.venv\Scripts\python.exe .\src\run_rag.py --retriever all
+```
 
-- `results/local/qa_results.jsonl`
-- `results/local/qa_results.csv`
-- `results/local/retrieval_debug.csv`
-- `results/local/rag_eval_metrics.json`
-- `results/templates/manual_rag_scoring_template.csv`
-- `results/templates/rag_badcase_template.csv`
-- `reports/local_rag_summary.md`
-- `reports/retrieval_hit_by_category.svg`
-- `reports/abstention_and_citation_checks.svg`
+评测两组结果并生成各自指标、调试明细和复核模板：
 
-## 已完成能力
+```powershell
+.\.venv\Scripts\python.exe .\src\evaluate_rag.py --retriever all
+```
 
-- 本地文档切分与持久化索引。
-- 稳定字符 n-gram 稀疏检索。
-- 模板化来源约束回答、引用与拒答。
-- 24 条自动评测、人工模板、报告和 SVG 图表。
+生成对比 CSV、Markdown 报告和 SVG：
 
-## 当前局限
+```powershell
+.\.venv\Scripts\python.exe .\src\compare_retrievers.py
+```
 
-- 字符 n-gram 主要依赖字面重合，语义泛化能力有限。
-- 未启用 LangChain 文档处理。
-- 未启用 Chroma 持久化。
-- 未使用预训练 Embedding。
-- 未实现真实 LLM 回答。
-- 演示资料不能代表现实政策或真实企业制度。
+运行 V2 自动化测试：
 
-## V1.1 计划（当前未安装、未启用）
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s .\tests -p "test_v2_pipeline.py" -v
+```
 
-- LangChain：更丰富的文档切分与 Document Adapter。
-- Chroma：可替换的持久化向量库 Adapter。
-- `bge-m3` 等真实 Embedding：经过许可后评估语义检索。
-- 真实 LLM API：经过授权、密钥隔离和人工评审后接入。
+已验收结果为 `Ran 7 tests`、`OK`。测试覆盖 V1 字符链路、25 个 Chroma chunk、Top-K、两组 24 条完整结果、对比报告生成、重复重建不产生重复 chunk，以及无 API Key 的本地流程。
 
+## 结果隔离
+
+- `results/local/`：保留的 V1 历史结果。
+- `results/char_baseline/`：V2 运行中的字符检索结果。
+- `results/chroma_embedding/`：V2 本地 Embedding + Chroma 结果。
+- `results/retriever_comparison.csv`：逐题 Top-3 与流程指标对比。
+- `reports/retriever_comparison.md`：对比摘要与 Badcase。
+- `reports/retriever_comparison.svg`：分类 expected-source coverage 图表。
+
+Chroma 实际数据库位于 `chroma_db/`，数据库和 HNSW 二进制文件不进入 Git；只提交目录说明文件。
+
+## 自建演示测试集上的检索覆盖/流程指标
+
+| 检索器 | 运行条数 | Top-3 覆盖预期来源 | expected-source coverage | 拒答结构检查 | 引用字段完整性检查 | 平均检索耗时 |
+|---|---:|---:|---:|---:|---:|---:|
+| char_baseline | 24 | 91.7% | 85.4% | 100.0% | 100.0% | 0.169 ms |
+| chroma_embedding | 24 | 95.8% | 87.5% | 100.0% | 100.0% | 10.557 ms |
+
+这些数字只验证当前 24 条自建题上的预期来源覆盖、拒答结构、引用字段和执行流程：
+
+- 不是回答准确率或财税正确率；
+- 不是独立第三方 Benchmark；
+- 不是生产吞吐或服务性能测试；
+- 引用字段完整不等于答案内容经过专业人员确认；
+- 人工评分模板仍需真实评审人员填写。
+
+完整分类指标和逐题差异见 `reports/retriever_comparison.md`。
+
+## 当前局限与后续方向
+
+当前尚未完成：
+
+- 真实 LLM 生成及其事实性评测；
+- 真实公开财税资料或真实企业制度接入；
+- 人工评分；
+- source_id 去重或多样性重排；
+- 更大规模、独立来源的测试集；
+- 生产部署、权限、监控和数据治理。
+
+后续可优先评估 source_id 去重/多样性重排、增加独立资料与问题、组织人工评分。以上均是计划，不是已完成功能。

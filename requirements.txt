@@ -1,2 +1,4 @@
-# 依赖轻量 RAG Baseline V1 仅使用 Python 标准库，无必需第三方依赖。
-
+# V1 char_baseline 仍只使用 Python 标准库。
+# Windows CPU 环境的 PyTorch 安装说明见 README，避免把普通 PyPI 构建等同于已验收的 CPU wheel。
+sentence-transformers==5.6.0
+chromadb==1.5.9

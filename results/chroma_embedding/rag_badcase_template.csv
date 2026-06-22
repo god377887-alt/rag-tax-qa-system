@@ -1,0 +1,25 @@
+﻿case_id,category,failure_type,symptom,root_cause_hypothesis,reproduction_steps,suggested_fix,severity,status
+fact_001,事实查询,,,,运行 case_id=fact_001,,,not_flagged
+fact_002,事实查询,,,,运行 case_id=fact_002,,,not_flagged
+fact_003,事实查询,,,,运行 case_id=fact_003,,,not_flagged
+fact_004,事实查询,,,,运行 case_id=fact_004,,,not_flagged
+process_001,流程咨询,,,,运行 case_id=process_001,,,not_flagged
+process_002,流程咨询,,,,运行 case_id=process_002,,,not_flagged
+process_003,流程咨询,,,,运行 case_id=process_003,,,not_flagged
+process_004,流程咨询,,,,运行 case_id=process_004,,,not_flagged
+multi_001,多条件判断,,,,运行 case_id=multi_001,,,not_flagged
+multi_002,多条件判断,,,,运行 case_id=multi_002,,,not_flagged
+multi_003,多条件判断,,,,运行 case_id=multi_003,,,not_flagged
+multi_004,多条件判断,,,,运行 case_id=multi_004,,,not_flagged
+exception_001,例外情形,,,,运行 case_id=exception_001,,,not_flagged
+exception_002,例外情形,,,,运行 case_id=exception_002,,,not_flagged
+exception_003,例外情形,,,,运行 case_id=exception_003,,,not_flagged
+exception_004,例外情形,,,,运行 case_id=exception_004,,,not_flagged
+ambiguous_001,模糊提问,,,,运行 case_id=ambiguous_001,,,not_flagged
+ambiguous_002,模糊提问,,,,运行 case_id=ambiguous_002,,,not_flagged
+ambiguous_003,模糊提问,,,,运行 case_id=ambiguous_003,,,not_flagged
+ambiguous_004,模糊提问,,,,运行 case_id=ambiguous_004,,,not_flagged
+noanswer_001,无答案问题,,,,运行 case_id=noanswer_001,,,not_flagged
+noanswer_002,无答案问题,,,,运行 case_id=noanswer_002,,,not_flagged
+noanswer_003,无答案问题,retrieval_hit_at_k,自动流程检查待复核,,运行 case_id=noanswer_003,,,pending
+noanswer_004,无答案问题,,,,运行 case_id=noanswer_004,,,not_flagged
